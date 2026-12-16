@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>DeepSeek Lite</title>
+<link rel="apple-touch-icon" href="deepseek-icon.png">
+<link rel="icon" type="image/png" href="deepseek-icon.png">
+<style>
+html,body{margin:0;padding:0;height:100%;font-family:Arial,"Microsoft YaHei",sans-serif;background:#f5f7f8;color:#202b33;font-size:18px}
+button,input,textarea{font:inherit}
+header{position:fixed;top:0;left:0;right:0;height:58px;background:#1479a6;color:white;z-index:2}
+header strong{display:inline-block;padding:17px 14px;font-size:19px}
+header button{float:right;margin:9px 9px 0 0;padding:8px 10px;border:1px solid rgba(255,255,255,.65);border-radius:4px;background:transparent;color:white;font-size:15px}
+#settings{position:fixed;top:58px;left:0;right:0;z-index:3;background:#fff;border-bottom:1px solid #c7d4da;padding:14px;display:none;box-shadow:0 3px 8px rgba(0,0,0,.12)}
+#settings label{display:block;margin-bottom:8px;font-size:16px}
+#key{box-sizing:border-box;width:100%;padding:10px;border:1px solid #a9bec9;border-radius:4px;background:white}
+#settings .hint{font-size:13px;color:#57666e;line-height:1.4;margin:9px 0}
+#settings .row{margin-top:10px}
+#settings button{background:#1479a6;color:white;border:0;border-radius:4px;padding:10px 16px}
+#feed{position:absolute;top:58px;bottom:164px;left:0;right:0;overflow:auto;padding:14px 12px 22px;box-sizing:border-box;-webkit-overflow-scrolling:touch}
+.entry{margin:0 0 15px;padding:10px 12px;border-radius:5px;background:white;border-left:4px solid #b7c8d0;white-space:pre-wrap;word-wrap:break-word;line-height:1.5}
+.entry.mine{border-left-color:#1479a6;background:#eaf4f8}
+.entry .who{display:block;color:#63757e;font-size:13px;font-weight:bold;margin-bottom:4px}
+.entry .attached{display:block;max-width:150px;max-height:150px;margin-top:8px}
+.sources{margin-top:9px;padding-top:8px;border-top:1px solid #dce5e9;font-size:13px;line-height:1.4}
+.sources a{display:block;color:#126a96;word-wrap:break-word;margin-top:5px}
+#composer{position:fixed;bottom:0;left:0;right:0;height:164px;background:#fff;border-top:1px solid #c7d4da;padding:5px 9px 9px;box-sizing:border-box}
+#composerToggle{display:block;width:100%;height:28px;margin:0 0 5px;border:0;background:#eef5f8;color:#24546b;border-radius:4px;font-size:14px;text-align:center}
+#prompt{box-sizing:border-box;display:block;width:100%;height:43px;resize:none;padding:7px;border:1px solid #a9bec9;border-radius:4px;background:white;font-size:16px}
+#photoRow{height:38px;padding-top:4px;box-sizing:border-box}
+#photo{float:left;width:64%;font-size:13px;height:31px}
+#photoThumb{float:left;display:none;width:30px;height:30px;margin-left:3px;object-fit:cover}
+#removePhoto{float:right;border:1px solid #b7c8d0;border-radius:4px;background:white;color:#274150;height:30px;padding:0 7px;font-size:13px}
+#removePhoto:disabled{color:#9caeb7}
+#composer .bar{padding-top:5px;text-align:right}
+#status{float:left;color:#61737b;font-size:13px;padding:7px 0}
+#send{background:#1479a6;color:#fff;border:0;border-radius:4px;padding:6px 18px;font-size:16px}
+#send:disabled{background:#9eb5c0}
+body.composer-collapsed #feed{bottom:38px}
+body.composer-collapsed #composer{height:38px;padding:5px 9px}
+body.composer-collapsed #composerToggle{margin:0}
+body.composer-collapsed #composerContent{display:none}
+</style>
+</head>
+<body>
+<header><strong>DeepSeek Lite</strong><button id="clear" type="button">新对话</button><button id="settingsButton" type="button">密钥</button></header>
+<div id="settings">
+  <label for="key">DeepSeek API Key</label>
+  <input id="key" type="password" autocomplete="off" placeholder="sk-...">
+  <div class="row"><label><input id="remember" type="checkbox"> 在本机记住密钥</label></div>
+  <div class="hint">发送时会把对话和所选图片交给 DeepSeek，API 可能收费。勾选后密钥将以明文保存在浏览器本地。</div>
+  <button id="save" type="button">保存并关闭</button>
+</div>
+<div id="feed"><div class="entry"><span class="who">提示</span><span id="today"></span>点右上角“密钥”配置 API Key。选图后点“发送”才会上传。追问会带上最近的图片，点“新对话”可清空上下文。</div></div>
+<div id="composer"><button id="composerToggle" type="button" aria-expanded="true" aria-controls="composerContent">收起输入 ▲</button><div id="composerContent"><textarea id="prompt" placeholder="输入消息"></textarea><div id="photoRow"><input id="photo" type="file" accept="image/*" aria-label="选择图片"><img id="photoThumb" alt="图片预览"><button id="removePhoto" type="button" disabled>移除</button></div><div class="bar"><span id="status">等待输入</span><button id="send" type="button">发送</button></div></div></div>
+<script>
+(function(){
+  var feed=document.getElementById('feed');
+  var prompt=document.getElementById('prompt');
+  var composerToggle=document.getElementById('composerToggle');
+  var keyField=document.getElementById('key');
+  var remember=document.getElementById('remember');
+  var settings=document.getElementById('settings');
+  var status=document.getElementById('status');
+  var sendButton=document.getElementById('send');
+  var photoInput=document.getElementById('photo');
+  var photoThumb=document.getElementById('photoThumb');
+  var removePhoto=document.getElementById('removePhoto');
+  var key='';
+  var history=[];
+  var busy=false;
+  var reading=false;
+  var selectedImage='';
+  var imageError='';
+  var selectionNumber=0;
+  composerToggle.onclick=function(){
+    var collapsed=document.body.className.indexOf('composer-collapsed')<0;
+    document.body.className=collapsed?'composer-collapsed':'';
+    composerToggle.textContent=collapsed?'展开输入 ▼':'收起输入 ▲';
+    composerToggle.setAttribute('aria-expanded',collapsed?'false':'true');
+    if(collapsed){prompt.blur();}
+  };
+  function dateText(d){
+    var month=d.getMonth()+1;
+    var day=d.getDate();
+    return d.getFullYear()+'-'+(month<10?'0':'')+month+'-'+(day<10?'0':'')+day;
+  }
+  function currentDates(){
+    var now=new Date();
+    var today=dateText(now);
+    var yesterday=dateText(new Date(now.getFullYear(),now.getMonth(),now.getDate()-1));
+    var dateLabel=document.getElementById('today');
+    if(dateLabel){dateLabel.textContent='今天 '+today+'。';}
+    return {today:today,yesterday:yesterday};
+  }
+  currentDates();
+  try{key=localStorage.getItem('deepseek_lite_key')||key;}catch(e){}
+  keyField.value=key;
+  remember.checked=!!key;
+  function setStatus(t){status.textContent=t;}
+  function updateControls(){
+    sendButton.disabled=busy||reading;
+    photoInput.disabled=busy;
+    removePhoto.disabled=busy||(!selectedImage&&!reading&&!imageError);
+  }
+  function clearPhoto(){
+    selectionNumber++;
+    selectedImage='';
+    imageError='';
+    reading=false;
+    photoThumb.removeAttribute('src');
+    photoThumb.style.display='none';
+    try{photoInput.value='';}catch(e){}
+    if(photoInput.value){
+      var next=photoInput.cloneNode(false);
+      photoInput.parentNode.replaceChild(next,photoInput);
+      photoInput=next;
+      photoInput.onchange=choosePhoto;
+    }
+    updateControls();
+  }
+  function failPhoto(message){
+    selectedImage='';
+    imageError=message;
+    reading=false;
+    photoThumb.style.display='none';
+    setStatus(message);
+    updateControls();
+  }
+  function choosePhoto(){
+    var file=this.files&&this.files[0];
+    if(!file){return;}
+    selectionNumber++;
+    var current=selectionNumber;
+    selectedImage='';
+    imageError='';
+    photoThumb.style.display='none';
+    var name=(file.name||'').toLowerCase();
+    var mime=(file.type||'').toLowerCase();
+    if(!/^image\/(jpeg|png|gif|webp)$/.test(mime)){
+      if(/\.jpe?g$/.test(name)){mime='image/jpeg';}
+      else if(/\.png$/.test(name)){mime='image/png';}
+      else if(/\.gif$/.test(name)){mime='image/gif';}
+      else if(/\.webp$/.test(name)){mime='image/webp';}
+      else{return failPhoto('请选择 JPG、PNG、GIF 或 WebP 图片');}
+    }
+    if(file.size>8*1024*1024){return failPhoto('图片超过 8MB，请选较小的照片');}
+    if(!window.FileReader){return failPhoto('浏览器无法读取图片');}
+    reading=true;
+    updateControls();
+    setStatus('正在读取图片');
+    var reader=new FileReader();
+    reader.onerror=function(){if(current===selectionNumber){failPhoto('图片读取失败');}};
+    reader.onload=function(){
+      if(current!==selectionNumber){return;}
+      var raw=reader.result||'';
+      var comma=raw.indexOf(',');
+      if(comma<0||raw.substring(0,5)!=='data:'){return failPhoto('图片读取格式错误');}
+      raw='data:'+mime+';base64,'+raw.substring(comma+1);
+      var image=new Image();
+      image.onerror=function(){if(current===selectionNumber){failPhoto('无法打开这张图片');}};
+      image.onload=function(){
+        if(current!==selectionNumber){return;}
+        var data=raw;
+        var longest=Math.max(image.width,image.height);
+        if(longest>1280||file.size>1536*1024){
+          try{
+            var scale=Math.min(1,1280/longest);
+            var canvas=document.createElement('canvas');
+            canvas.width=Math.max(1,Math.round(image.width*scale));
+            canvas.height=Math.max(1,Math.round(image.height*scale));
+            canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+            data=canvas.toDataURL('image/jpeg',0.82);
+          }catch(e){data=raw;}
+        }
+        if(!/^data:image\/(jpeg|png|gif|webp);base64,/.test(data)||data.length>4*1024*1024){
+          return failPhoto('图片处理失败，请选较小的照片');
+        }
+        selectedImage=data;
+        reading=false;
+        photoThumb.src=data;
+        photoThumb.style.display='block';
+        setStatus('图片已就绪');
+        updateControls();
+      };
+      image.src=raw;
+    };
+    try{reader.readAsDataURL(file);}catch(e){failPhoto('图片读取失败');}
+  }
+  photoInput.onchange=choosePhoto;
+  removePhoto.onclick=function(){if(busy){return;}clearPhoto();setStatus('已移除图片');};
+  function withoutOldImages(items){
+    var cleaned=[];
+    for(var i=0;i<items.length;i++){
+      var item=items[i];
+      if(item.role==='user'&&typeof item.content!=='string'){
+        var text='';
+        for(var j=0;j<item.content.length;j++){
+          if(item.content[j].type==='text'){text=item.content[j].text;break;}
+        }
+        cleaned.push({role:'user',content:text+'（先前图片已从上下文移除）'});
+      }else{cleaned.push(item);}
+    }
+    return cleaned;
+  }
+  function addMessage(who,text,mine){
+    var box=document.createElement('div');
+    box.className='entry'+(mine?' mine':'');
+    var label=document.createElement('span');
+    label.className='who';
+    label.textContent=who;
+    box.appendChild(label);
+    var body=document.createElement('span');
+    body.textContent=text;
+    box.appendChild(body);
+    feed.appendChild(box);
+    feed.scrollTop=feed.scrollHeight;
+    return body;
+  }
+  function addSources(box,annotations){
+    var seen={};
+    var list=document.createElement('div');
+    list.className='sources';
+    list.appendChild(document.createTextNode('来源：'));
+    var count=0;
+    for(var i=0;i<annotations.length&&count<5;i++){
+      var item=annotations[i].url_citation;
+      if(!item||!/^https?:\/\//i.test(item.url)||seen[item.url]){continue;}
+      seen[item.url]=true;
+      var link=document.createElement('a');
+      link.href=item.url;
+      link.textContent=item.title||item.url;
+      list.appendChild(link);
+      count++;
+    }
+    if(count){box.appendChild(list);}
+  }
+  document.getElementById('settingsButton').onclick=function(){settings.style.display=settings.style.display==='block'?'none':'block';};
+  document.getElementById('save').onclick=function(){
+    key=keyField.value.replace(/^\s+|\s+$/g,'');
+    try{if(remember.checked&&key){localStorage.setItem('deepseek_lite_key',key);}else{localStorage.removeItem('deepseek_lite_key');}}catch(e){}
+    settings.style.display='none';
+    setStatus(key?'密钥已就绪':'请填写密钥');
+  };
+  document.getElementById('clear').onclick=function(){
+    if(busy){return;}
+    history=[];
+    clearPhoto();
+    feed.innerHTML='';
+    addMessage('提示','已开始新对话。',false);
+    setStatus('等待输入');
+  };
+  document.getElementById('send').onclick=function(){
+    var message=prompt.value.replace(/^\s+|\s+$/g,'');
+    if(busy||reading||imageError||(!message&&!selectedImage)){
+      if(imageError){setStatus(imageError);}
+      return;
+    }
+    if(!key){settings.style.display='block';setStatus('请先填写密钥');return;}
+    if(!message){message='请描述这张图片。';}
+    var userBody=addMessage('你',message,true);
+    if(selectedImage){
+      var attached=document.createElement('img');
+      attached.className='attached';
+      attached.src=selectedImage;
+      userBody.parentNode.appendChild(attached);
+    }
+    var answer=addMessage('DeepSeek','正在回复…',false);
+    var context=selectedImage?withoutOldImages(history.slice(-12)):history.slice(-12);
+    context.push({role:'user',content:selectedImage?[
+      {type:'text',text:message},
+      {type:'image_url',image_url:{url:selectedImage}}
+    ]:message});
+    busy=true;
+    updateControls();
+    setStatus('正在连接');
+    var xhr=new XMLHttpRequest();
+    xhr.open('POST','https://api.deepseek.com/chat/completions',true);
+    xhr.setRequestHeader('Content-Type','application/json');
+    xhr.setRequestHeader('Authorization','Bearer '+key);
+    xhr.timeout=90000;
+    xhr.onreadystatechange=function(){
+      if(xhr.readyState!==4){return;}
+      busy=false;
+      updateControls();
+      if(xhr.status===200){
+        try{
+          var data=JSON.parse(xhr.responseText);
+          if(data.error){throw new Error(data.error.message||'API error');}
+          var result=data.choices[0].message;
+          var reply=result.content;
+          answer.textContent=reply||'（空回复）';
+          history=context;
+          history.push(result);
+          prompt.value='';
+          clearPhoto();
+          addSources(answer.parentNode,result.annotations||[]);
+          setStatus(result.server_tool_calls&&result.server_tool_calls.length?'已联网回复':'已完成（未搜索）');
+        }catch(e){answer.textContent='回复解析失败';setStatus('失败');}
+      }else{
+        var detail=xhr.status===401?'API Key 无效':xhr.status===402?'API 额度不足':xhr.status===429?'请求过于频繁':xhr.status===0?'网络或浏览器连接失败':'请求失败（'+xhr.status+'）';
+        answer.textContent=detail;
+        setStatus('失败');
+      }
+      feed.scrollTop=feed.scrollHeight;
+    };
+    xhr.ontimeout=function(){busy=false;updateControls();answer.textContent='连接超时，请重试';setStatus('连接超时');};
+    var dates=currentDates();
+    var guidance='设备本地日期是'+dates.today+'，昨天是'+dates.yesterday+'。用户问“最近新闻”时仅报告最近48小时的新闻。搜索查询必须带这两个日期，核对来源发布日期。如果找不到这段时间的可靠报道，请明确说明，不能把旧新闻当成最近新闻。涉及其他可能变化的事实也先联网核实，优先参考原始公告和可靠来源。此客户端只显示纯文本，不渲染 Markdown 或 LaTeX。回答数学、物理、化学问题时，用清楚的中文和普通字符或 Unicode 数学符号写公式，例如 F = ma、v = s/t、E = ½mv²。复杂分式用括号明确分子分母，例如 v = (s₁ + s₂)/(t₁ + t₂)。不要输出 $、$$、\\(、\\[、\\frac、\\sqrt、\\begin、^、_ 等排版代码；不要用 Markdown 表格。保持公式物理含义准确，必要时逐项解释符号和单位。';
+    var messages=[{role:'system',content:guidance}].concat(context);
+    try{xhr.send(JSON.stringify({model:'deepseek-flash',thinking:{type:'disabled'},messages:messages,tools:[{type:'deepseek_web_search'}],stream:false,max_tokens:1024}));}
+    catch(e){busy=false;updateControls();answer.textContent='浏览器无法发送请求';setStatus('失败');}
+  };
+})();
+</script>
+</body>
+</html>
